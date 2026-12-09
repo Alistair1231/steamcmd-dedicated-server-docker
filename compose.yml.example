@@ -8,7 +8,10 @@
 #
 #   --app-id ID         Steam application id to install            (required)
 #   --binary PATH       Server executable, absolute or relative    (required)
-#   --wine              Run the binary under Wine (needs target: wine)
+#   --wine              Run under Wine. Default on the :wine image; always
+#                       fails on :latest, which has no Wine installed.
+#   --no-wine           Run natively. Only needed to override the :wine
+#                       image's default.
 #   --root              Run the server as root instead of dropping privileges
 #   --install-dir DIR   Where to install (default: /data)
 #   --beta BRANCH       Select a SteamCMD beta branch
@@ -45,6 +48,15 @@
 #   tty + stdin_open let you attach to the server console:
 #     docker attach <container>        detach again with Ctrl-P Ctrl-Q
 #
+# Images
+#
+#   ghcr.io/alistair1231/steamcmd-server:latest   base/native (most servers)
+#   ghcr.io/alistair1231/steamcmd-server:wine     adds Wine, Xvfb, fonts
+#
+#   Most services below just pull one of these. barotrauma builds from
+#   ./_build instead, to show that path too -- useful if you've changed
+#   entrypoint.sh or start-wine.sh and want to test before CI publishes.
+#
 # Notes
 #
 #   The SteamCMD cache is mounted at /root/.local/share/Steam because the
@@ -70,9 +82,7 @@ services:
     stdin_open: true
     tty: true
     stop_grace_period: 2m
-    build:
-      context: ./_build
-      target: base
+    image: ghcr.io/alistair1231/steamcmd-server:latest
     volumes:
       - ./_gamefiles/steamcache:/root/.local/share/Steam
       - ./_gamefiles/necesse/data:/data
@@ -93,9 +103,7 @@ services:
     stdin_open: true
     tty: true
     stop_grace_period: 2m
-    build:
-      context: ./_build
-      target: base
+    image: ghcr.io/alistair1231/steamcmd-server:latest
     environment:
       - PUID=1000
       - PGID=1000
@@ -114,9 +122,9 @@ services:
   # written here in plaintext, and list-form command (required: the URL
   # contains &).
   #
-  # Note this runs on target: base, NOT wine. KF2 ships its dedicated server
-  # as a native Linux ELF even though it lives in a directory called Win64 --
-  # check with `file` before reaching for Wine:
+  # Note this runs on :latest (base), NOT :wine. KF2 ships its dedicated
+  # server as a native Linux ELF even though it lives in a directory called
+  # Win64 -- check with `file` before reaching for Wine:
   #   file /path/to/server/binary
   kf2:
     container_name: kf2
@@ -124,9 +132,7 @@ services:
     stdin_open: true
     tty: true
     stop_grace_period: 2m
-    build:
-      context: ./_build
-      target: base
+    image: ghcr.io/alistair1231/steamcmd-server:latest
     volumes:
       - ./_gamefiles/steamcache:/root/.local/share/Steam
       - ./_gamefiles/kf2/data:/data
@@ -145,8 +151,9 @@ services:
       - --
       - "kf-bioticslab?webadminport=8080&queryport=20560&port=7707&bUsesPresence=False&AdminName=${KF2_ADMIN_NAME}&AdminPassword=${KF2_ADMIN_PASSWORD}"
 
-  # Shows --root for a server that will not run unprivileged, and a
-  # /custom-init.d hook for installing mods.
+  # Shows --root for a server that will not run unprivileged, a
+  # /custom-init.d hook for installing mods, and build: instead of image: --
+  # useful while iterating on entrypoint.sh/start-wine.sh before CI publishes.
   barotrauma:
     container_name: barotrauma
     restart: unless-stopped
@@ -174,13 +181,14 @@ services:
       --app-id 1026340
       --binary /data/DedicatedServer
 
-  # Template for a server that genuinely has no Linux build, showing the wine
-  # target, --wine, and init: true to reap the processes Wine orphans.
+  # Template for a server that genuinely has no Linux build, showing the
+  # :wine image and init: true to reap the processes Wine orphans. --wine
+  # is left off: it's the default on this image.
   #
   # Confirm there is no native binary first. `file` on the server executable
-  # should say "PE32+ ... MS Windows"; if it says ELF, use target: base and
-  # drop --wine, because Wine will run it and then exit without explaining
-  # itself. Fill in your own app id, binary path and ports.
+  # should say "PE32+ ... MS Windows"; if it says ELF, use :latest instead --
+  # Wine will run an ELF binary and then exit without explaining itself.
+  # Fill in your own app id, binary path and ports.
   #
   # windows-server:
   #   container_name: windows-server
@@ -189,15 +197,12 @@ services:
   #   tty: true
   #   init: true
   #   stop_grace_period: 2m
-  #   build:
-  #     context: ./_build
-  #     target: wine
+  #   image: ghcr.io/alistair1231/steamcmd-server:wine
   #   volumes:
   #     - ./_gamefiles/steamcache:/root/.local/share/Steam
   #     - ./_gamefiles/windows-server:/data
   #   ports:
   #     - "27015:27015/udp"
   #   command: >
-  #     --wine
   #     --app-id 000000
   #     --binary /data/Server.exe
