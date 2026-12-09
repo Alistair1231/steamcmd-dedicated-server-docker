@@ -18,7 +18,6 @@ game data and your own compose file are not.
 ```
 .
 ├── compose.yml.example     start here; copy to compose.yml
-├── .env.example            copy to .env for ${...} substitution
 ├── _build/                 the Docker build context
 │   ├── Dockerfile          targets: base, wine
 │   ├── entrypoint.sh
@@ -32,7 +31,6 @@ game data and your own compose file are not.
 
 ```bash
 cp compose.yml.example compose.yml
-cp .env.example .env          # then edit it
 docker compose up -d necesse
 docker compose logs -f necesse
 ```
