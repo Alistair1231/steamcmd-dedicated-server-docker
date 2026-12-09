@@ -24,9 +24,6 @@
 !/_build/entrypoint.sh
 !/_build/start-wine.sh
 !/_build/custom-init.d/
-!/_build/tmodloader/
-/_build/tmodloader/*
-!/_build/tmodloader/Dockerfile
 
 !/_env/
 /_env/*
