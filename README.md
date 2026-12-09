@@ -220,3 +220,7 @@ several services at the same cache to avoid re-downloading shared depots.
 | `display :0 did not accept connections` | Xvfb failed to start. The log line above should say why. |
 | Container hangs with SteamCMD `Retrying...` | No route to Steam. Reachability is checked first, so this should report instead; if it persists, set `STEAMCMD_TIMEOUT`. |
 | Permission errors on the volumes | Set `PUID`/`PGID` to the owner of the host directories. |
+
+## License
+
+GPL-3.0 -- see [`LICENSE`](LICENSE).
