@@ -1,0 +1,172 @@
+# SteamCMD dedicated server examples.
+#
+# Copy to compose.yml, keep the services you want, delete the rest.
+# Each example below exists to show one feature; the comment says which.
+#
+# ---------------------------------------------------------------------------
+# Entrypoint arguments (passed via `command:`)
+#
+#   --app-id ID         Steam application id to install            (required)
+#   --binary PATH       Server executable, absolute or relative    (required)
+#   --wine              Run the binary under Wine (needs target: wine)
+#   --root              Run the server as root instead of dropping privileges
+#   --install-dir DIR   Where to install (default: /data)
+#   --beta BRANCH       Select a SteamCMD beta branch
+#   --                  Everything after this goes to the server untouched
+#
+# Environment variables
+#
+#   PUID, PGID          Run the server as this uid/gid (default 1000)
+#   VALIDATE=1          Force SteamCMD to verify an existing install
+#   SKIP_UPDATE=1       Start without contacting Steam at all
+#   STEAMCMD_TIMEOUT    Seconds before a wedged SteamCMD run is aborted
+#   DEBUG=1             Shell tracing. Prints server arguments, so it will
+#                       expose passwords in `docker logs`. Off by default.
+#
+# Hooks
+#
+#   Mount scripts at /custom-init.d/*.sh to run them after the SteamCMD
+#   update and before the server starts: mod installs, config rewrites.
+#
+# Secrets: two different mechanisms, easily confused
+#
+#   env_file:   injects variables into the container. Use it when the server
+#               itself reads them from the environment.
+#   .env        at the project root is what Compose substitutes into ${...}
+#               in THIS file. Use it when the value has to appear on the
+#               server's command line, as KF2's does below. env_file will
+#               NOT work for that; the variable is still unset at parse time.
+#
+#   Copy .env.example to .env and fill it in. Both .env and _env/*.env are
+#   gitignored.
+#
+# Server console
+#
+#   tty + stdin_open let you attach to the server console:
+#     docker attach <container>        detach again with Ctrl-P Ctrl-Q
+#
+# Notes
+#
+#   The SteamCMD cache is mounted at /root/.local/share/Steam because the
+#   update runs as root; only the server process drops privileges. Sharing
+#   one cache between services avoids re-downloading shared depots.
+#
+#   stop_grace_period matters. Most games save on shutdown, and Docker's
+#   10s default is not enough; the server gets SIGKILLed mid-save.
+#
+#   If any argument contains & (or any other shell metacharacter), write
+#   `command:` as a YAML LIST, not a block/folded string. Compose shell-splits
+#   a string command, so `map?a=1&b=2` silently becomes `map?a=1` and the rest
+#   of your settings are thrown away without warning. See kf2 below.
+# ---------------------------------------------------------------------------
+
+services:
+
+  # Minimum viable config. Also shows a binary path relative to the install
+  # dir, and arguments handed straight to the server after `--`.
+  necesse:
+    container_name: necesse
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    stop_grace_period: 2m
+    build:
+      context: ./_build
+      target: base
+    volumes:
+      - ./_gamefiles/steamcache:/root/.local/share/Steam
+      - ./_gamefiles/necesse/data:/data
+      - ./_gamefiles/necesse/config:/home/ubuntu/.config/Necesse
+    ports:
+      - "14159:14159/udp"
+    command: >
+      --app-id 1169370
+      --binary ./jre/bin/java
+      --
+      -jar Server.jar -nogui -world "world"
+
+  # Linux-native server showing PUID/PGID, so the host does not have to
+  # arrange for uid 1000 to own the volumes.
+  satisfactory:
+    container_name: satisfactory
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    stop_grace_period: 2m
+    build:
+      context: ./_build
+      target: base
+    environment:
+      - PUID=1000
+      - PGID=1000
+    volumes:
+      - ./_gamefiles/steamcache:/root/.local/share/Steam
+      - ./_gamefiles/satisfactory/data:/data
+      - ./_gamefiles/satisfactory/config:/home/ubuntu/.config/Epic
+    ports:
+      - "7777:7777/udp"
+      - "7777:7777/tcp"
+    command: >
+      --app-id 1690800
+      --binary /data/FactoryServer.sh
+
+  # Windows-only server under Wine. Note target: wine, init: true to reap the
+  # processes Wine orphans, and the admin password coming from the root .env
+  # rather than being written here in plaintext.
+  kf2:
+    container_name: kf2
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    init: true
+    stop_grace_period: 2m
+    build:
+      context: ./_build
+      target: wine
+    volumes:
+      - ./_gamefiles/steamcache:/root/.local/share/Steam
+      - ./_gamefiles/kf2/data:/data
+    ports:
+      - "7707:7707/udp"
+      - "20560:20560/udp"
+      - "8080:8080/tcp"
+    # List form is required here: the URL contains &, which Compose would
+    # otherwise treat as a shell metacharacter and truncate the argument at.
+    command:
+      - --wine
+      - --app-id
+      - "232130"
+      - --binary
+      - /data/Binaries/Win64/KFGameSteamServer.bin.x86_64
+      - --
+      - "kf-bioticslab?webadminport=8080&queryport=20560&port=7707&bUsesPresence=False&AdminName=${KF2_ADMIN_NAME}&AdminPassword=${KF2_ADMIN_PASSWORD}"
+
+  # Shows --root for a server that will not run unprivileged, --beta for a
+  # branch, and a /custom-init.d hook for installing mods.
+  barotrauma:
+    container_name: barotrauma
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    stop_grace_period: 1m
+    build:
+      context: ./_build
+      target: base
+    environment:
+      # Re-verify the install on next start, then remove this again.
+      # - VALIDATE=1
+      # Start without contacting Steam, e.g. while Steam is down.
+      # - SKIP_UPDATE=1
+      - STEAMCMD_TIMEOUT=3600
+    volumes:
+      - ./_gamefiles/steamcache:/root/.local/share/Steam
+      - ./_gamefiles/barotrauma:/data
+      - ./_build/custom-init.d:/custom-init.d:ro
+    ports:
+      - "27015:27015/udp"
+      - "27016:27016/udp"
+    command: >
+      --root
+      --app-id 1026340
+      --beta unstable
+      --binary /data/DedicatedServer

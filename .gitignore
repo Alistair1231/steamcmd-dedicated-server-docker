@@ -12,6 +12,7 @@
 !/.gitignore
 !/README.md
 !/compose.yml.example
+!/.env.example
 !/LICENSE
 
 !/.github/
