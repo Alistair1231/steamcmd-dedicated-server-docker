@@ -19,7 +19,6 @@
 !/_build/
 /_build/*
 !/_build/Dockerfile
-!/_build/Dockerfile.wine
 !/_build/entrypoint.sh
 !/_build/start-wine.sh
 !/_build/custom-init.d/
