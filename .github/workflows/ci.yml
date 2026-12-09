@@ -134,13 +134,21 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # ghcr.io rejects any uppercase in the repository path, but
+      # github.repository_owner reflects the account's actual case
+      # (e.g. "Alistair1231"), which fails the build with no ambiguity
+      # in the error but an easy-to-miss cause.
+      - name: lowercase the image name
+        id: image
+        run: echo "name=ghcr.io/$(echo '${{ github.repository_owner }}/steamcmd-server' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
       - name: push base -> :latest
         uses: docker/build-push-action@v6
         with:
           context: ./_build
           target: base
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/steamcmd-server:latest
+          tags: ${{ steps.image.outputs.name }}:latest
           cache-from: type=gha,scope=base
 
       - name: push wine -> :wine
@@ -149,5 +157,5 @@ jobs:
           context: ./_build
           target: wine
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/steamcmd-server:wine
+          tags: ${{ steps.image.outputs.name }}:wine
           cache-from: type=gha,scope=wine
