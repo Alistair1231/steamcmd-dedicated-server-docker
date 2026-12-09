@@ -54,5 +54,10 @@ ENV WINEPREFIX=/data/.wine
 
 RUN mkdir -p /data/.wine /root/.cache/fontconfig
 
+# Ubuntu ships wineserver only in an arch-specific libdir, not on PATH, so
+# "wineserver -k" fails unless it is linked. The graceful shutdown needs it.
+RUN ln -s "$(find /usr/lib -name wineserver -type f -print -quit)" /usr/local/bin/wineserver && \
+  wineserver --version
+
 COPY start-wine.sh /start-wine.sh
 RUN chmod +x /start-wine.sh
