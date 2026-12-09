@@ -10,6 +10,7 @@
 /*
 
 !/.gitignore
+!/.gitattributes
 !/README.md
 !/compose.yml.example
 !/.env.example

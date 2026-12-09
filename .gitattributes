@@ -1,0 +1,3 @@
+# compose.yml.example doesn't end in .yml/.yaml, so GitHub's Linguist
+# wouldn't otherwise syntax-highlight it. Force it to render as YAML.
+compose.yml.example linguist-language=YAML
