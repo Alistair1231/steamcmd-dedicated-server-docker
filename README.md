@@ -40,30 +40,50 @@ docker compose logs -f necesse
 `compose.yml.example` documents every option inline and has four working
 services to copy from. The rest of this file is the reference.
 
-## Build targets
+## Images and build targets
 
-| Target | Use for |
-|---|---|
-| `base` | Linux-native servers. Nearly everything. |
-| `wine` | Windows-only servers. Adds Wine, Xvfb and fonts. |
+Two variants, available both as published images and as local build targets —
+pick whichever fits a given service:
+
+| Variant | Published tag | Build target | Use for |
+|---|---|---|---|
+| base | `ghcr.io/alistair1231/steamcmd-server:latest` | `base` | Linux-native servers. Nearly everything. |
+| wine | `ghcr.io/alistair1231/steamcmd-server:wine` | `wine` | Windows-only servers. Adds Wine, Xvfb and fonts. |
+
+`:latest` **is** the base/native image — not "whatever was pushed most
+recently." CI publishes both tags from the same `_build/Dockerfile` on every
+push to `main` (see `.github/workflows/ci.yml`).
 
 ```yaml
+# Pull the published image — no local build, no checkout needed.
+image: ghcr.io/alistair1231/steamcmd-server:latest   # or :wine
+
+# Or build it yourself from this repo's _build/ directory.
 build:
   context: ./_build
   target: base      # or: wine
 ```
 
-Check before choosing `wine`, because directory names lie — Killing Floor 2
-ships a native Linux binary in a folder called `Win64`:
+`compose.yml.example` shows both forms side by side.
+
+Check before choosing the wine variant, because directory names lie —
+Killing Floor 2 ships a native Linux binary in a folder called `Win64`:
 
 ```bash
 file /path/to/server/binary
-# ELF 64-bit LSB executable  -> target: base
-# PE32+ executable           -> target: wine, and pass --wine
+# ELF 64-bit LSB executable  -> the base image/target
+# PE32+ executable           -> the wine image/target
 ```
 
-A Windows binary run on `base` fails immediately. A Linux binary run under Wine
-is worse: it starts and exits with no error, which looks like a crash loop.
+A Windows binary run on the base image fails immediately, with a clear error
+(wine isn't installed there). A Linux binary run under Wine is worse: it
+starts and exits with no error, which looks like a crash loop.
+
+The wine image defaults to Wine mode on its own — you don't need to pass
+`--wine` there. Pass `--no-wine` on it to run a native binary instead (the
+wine image is a superset of the base image, so this works, it's just rarely
+what you want). On the base image, `--wine` always fails, since wine isn't
+installed there at all.
 
 ## Arguments
 
@@ -73,7 +93,8 @@ Passed via `command:`.
 |---|---|
 | `--app-id ID` | Steam application id. Required. |
 | `--binary PATH` | Server executable, absolute or relative to the install dir. Required. |
-| `--wine` | Run the binary under Wine. Needs `target: wine`. |
+| `--wine` | Run the binary under Wine. Default on the wine image; fails on the base image. |
+| `--no-wine` | Run natively. Default on the base image; use on the wine image to override its default. |
 | `--root` | Run the server as root instead of dropping privileges. |
 | `--install-dir DIR` | Install location, default `/data`. |
 | `--beta BRANCH` | Select a SteamCMD beta branch. |
@@ -194,7 +215,7 @@ several services at the same cache to avoid re-downloading shared depots.
 | Symptom | Likely cause |
 |---|---|
 | `no server binary at ... after the update` | Wrong `--binary` path, or a `--beta` branch that does not exist. Check the SteamCMD output above it. |
-| Server starts and exits immediately, no error | A Linux binary being run under Wine. Check with `file` and drop `--wine`. |
+| Server starts and exits immediately, no error | A Linux binary being run under Wine. Check with `file`; on the wine image, pass `--no-wine`, or switch the service to the base image/target. |
 | Half the server settings ignored | A string `command:` truncated at an `&`. Use list form. |
 | `display :0 did not accept connections` | Xvfb failed to start. The log line above should say why. |
 | Container hangs with SteamCMD `Retrying...` | No route to Steam. Reachability is checked first, so this should report instead; if it persists, set `STEAMCMD_TIMEOUT`. |
