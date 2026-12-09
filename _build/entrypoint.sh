@@ -11,6 +11,7 @@ fi
 
 # Default values
 USE_WINE=0
+WINE_EXPLICIT=""
 APP_ID=""
 SERVER_BINARY_PATH=""
 SERVER_ARGS=()
@@ -30,6 +31,9 @@ Required arguments:
 Optional arguments:
     --root                   Run as root
     --wine                   Run the server using Wine
+    --no-wine                Run the server natively (default on the base
+                              image; only needed to override the wine image's
+                              default)
     --install-dir DIR        Installation directory (default: /data)
     --beta BRANCH            Install and run a specific beta branch
     -h, --help              Show this help message
@@ -55,6 +59,11 @@ Hooks:
 
 Note: --beta only selects the SteamCMD branch. If your server also needs a
       branch name on its own command line, pass it yourself after --.
+
+Note: on the wine image, --wine is the default -- you only need to pass it
+      explicitly for clarity, or pass --no-wine to run a native binary on
+      that image instead. On the base image, wine is not installed and
+      --wine always fails.
 EOF
 }
 
@@ -63,6 +72,12 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --wine)
             USE_WINE=1
+            WINE_EXPLICIT=1
+            shift
+            ;;
+        --no-wine)
+            USE_WINE=0
+            WINE_EXPLICIT=1
             shift
             ;;
         --app-id)
@@ -139,6 +154,22 @@ fi
 # Validate APP_ID is numeric
 if ! [[ "$APP_ID" =~ ^[0-9]+$ ]]; then
     echo "Error: APP_ID must be numeric" >&2
+    exit 1
+fi
+
+# If the user didn't say --wine or --no-wine, default to whichever mode this
+# image actually supports. Wine is only ever installed on the wine-stage
+# image, so this makes --wine implicit there and leaves the base image
+# untouched (the branch below never fires, since wine is never on PATH).
+if [[ -z "$WINE_EXPLICIT" ]] && command -v wine >/dev/null 2>&1; then
+    USE_WINE=1
+fi
+
+# --wine on an image with no Wine installed used to fail deep inside exec
+# (/start-wine.sh doesn't exist on the base image) with a confusing raw
+# error. Catch it here with a clear one instead.
+if [[ "$USE_WINE" == "1" ]] && ! command -v wine >/dev/null 2>&1; then
+    echo "Error: --wine requires the :wine image; this is the base image." >&2
     exit 1
 fi
 
