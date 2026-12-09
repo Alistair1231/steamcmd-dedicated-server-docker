@@ -123,6 +123,46 @@ if ! [[ "$APP_ID" =~ ^[0-9]+$ ]]; then
     exit 1
 fi
 
+# Resolve the account the server will run as.
+#
+# The image deliberately starts as root: SteamCMD's cache is bind-mounted at
+# /root/.local/share/Steam, and ownership of the install dir has to be fixable.
+# Only the server process itself drops privileges, via gosu at exec time.
+if [[ "$USER_NAME" == "root" ]]; then
+    TARGET_UID=0
+    TARGET_GID=0
+else
+    TARGET_UID="${PUID:-1000}"
+    TARGET_GID="${PGID:-1000}"
+
+    if ! [[ "$TARGET_UID" =~ ^[0-9]+$ ]] || ! [[ "$TARGET_GID" =~ ^[0-9]+$ ]]; then
+        echo "Error: PUID and PGID must be numeric" >&2
+        exit 1
+    fi
+
+    # -o allows reusing an id that already exists in the image.
+    if [[ "$TARGET_GID" != "$(id -g "$USER_NAME")" ]]; then
+        echo "Remapping ${USER_NAME} gid -> ${TARGET_GID}"
+        groupmod -o -g "$TARGET_GID" "$USER_NAME"
+    fi
+    if [[ "$TARGET_UID" != "$(id -u "$USER_NAME")" ]]; then
+        echo "Remapping ${USER_NAME} uid -> ${TARGET_UID}"
+        usermod -o -u "$TARGET_UID" "$USER_NAME"
+    fi
+fi
+
+# Fix ownership of anything SteamCMD left owned by root, without rewriting
+# every inode in the tree the way "chown -R" does.
+ensure_ownership() {
+    local dir="$1"
+    [[ "$TARGET_UID" == "0" ]] && return 0
+    [[ -d "$dir" ]] || return 0
+
+    echo "Checking ownership of ${dir} (want ${TARGET_UID}:${TARGET_GID})"
+    find "$dir" \( ! -uid "$TARGET_UID" -o ! -gid "$TARGET_GID" \) \
+        -exec chown -h "${TARGET_UID}:${TARGET_GID}" {} + 2>/dev/null || true
+}
+
 # Update/validate logic
 NEEDS_VALIDATE=""
 if [ ! -f "${SERVER_BINARY_PATH}" ]; then
@@ -146,14 +186,14 @@ sudo steamcmd +force_install_dir "${INSTALL_DIR}" \
     +exit
 echo "Update process complete."
 
+ensure_ownership "${INSTALL_DIR}"
+
 # Launch the server - use exec to replace this process with the server
 # This ensures proper stdin/stdout/signal handling
+export RUN_AS_USER="$USER_NAME"
 if [[ "$USE_WINE" == "1" ]]; then
     exec /start-wine.sh "$SERVER_BINARY_PATH" "${SERVER_ARGS[@]}"
 else
-    echo "Ensure the ${INSTALL_DIR} directory is owned by the ubuntu user"
-    sudo chown -R ubuntu:ubuntu "${INSTALL_DIR}"
-
-    echo "Executing: $SERVER_BINARY_PATH ${SERVER_ARGS[*]}"
+    echo "Executing as ${USER_NAME}: $SERVER_BINARY_PATH ${SERVER_ARGS[*]}"
     exec gosu "$USER_NAME" "$SERVER_BINARY_PATH" "${SERVER_ARGS[@]}"
 fi
