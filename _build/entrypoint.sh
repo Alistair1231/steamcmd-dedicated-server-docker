@@ -2,9 +2,8 @@
 set -e
 set -o pipefail
 
-# Tracing is opt-in because it echoes every command, and the server argument
-# list routinely carries admin passwords and RCON secrets straight into
-# "docker logs". Set DEBUG=1 to turn it back on.
+# Tracing is opt-in: it would echo secrets straight into docker logs.
+# Set DEBUG=1 to turn it back on.
 if [[ -n "${DEBUG:-}" ]]; then
     set -x
 fi
@@ -157,27 +156,23 @@ if ! [[ "$APP_ID" =~ ^[0-9]+$ ]]; then
     exit 1
 fi
 
-# If the user didn't say --wine or --no-wine, default to whichever mode this
-# image actually supports. Wine is only ever installed on the wine-stage
-# image, so this makes --wine implicit there and leaves the base image
-# untouched (the branch below never fires, since wine is never on PATH).
+# Default to whichever mode this image supports, unless the user said
+# --wine/--no-wine. Wine is only installed on the wine-stage image, so
+# this is implicit there and never fires on base.
 if [[ -z "$WINE_EXPLICIT" ]] && command -v wine >/dev/null 2>&1; then
     USE_WINE=1
 fi
 
-# --wine on an image with no Wine installed used to fail deep inside exec
-# (/start-wine.sh doesn't exist on the base image) with a confusing raw
-# error. Catch it here with a clear one instead.
+# --wine with no wine installed used to fail deep inside exec with a
+# confusing raw error. Catch it here instead.
 if [[ "$USE_WINE" == "1" ]] && ! command -v wine >/dev/null 2>&1; then
     echo "Error: --wine requires the :wine image; this is the base image." >&2
     exit 1
 fi
 
-# Resolve the account the server will run as.
-#
-# The image deliberately starts as root: SteamCMD's cache is bind-mounted at
-# /root/.local/share/Steam, and ownership of the install dir has to be fixable.
-# Only the server process itself drops privileges, via gosu at exec time.
+# Resolve the account the server will run as. Starts as root on purpose
+# (SteamCMD's cache is under /root; ownership must stay fixable) -- only
+# the server process drops privileges, via gosu.
 if [[ "$USER_NAME" == "root" ]]; then
     TARGET_UID=0
     TARGET_GID=0
@@ -201,8 +196,7 @@ else
     fi
 fi
 
-# Fix ownership of anything SteamCMD left owned by root, without rewriting
-# every inode in the tree the way "chown -R" does.
+# Fix ownership of anything SteamCMD left as root, without a full chown -R.
 ensure_ownership() {
     local dir="$1"
     [[ "$TARGET_UID" == "0" ]] && return 0
@@ -223,8 +217,8 @@ if [[ -n "${SKIP_UPDATE:-}" ]]; then
     fi
     echo "SKIP_UPDATE set; not contacting Steam."
 else
-    # Validation is slow, so only do it when there is reason to: a missing
-    # binary means a first run or a broken install.
+    # Validation is slow -- only do it when needed: missing binary means
+    # first run or broken install.
     APP_UPDATE_ARGS=("${APP_ID}")
     if [[ -n "$BETA_BRANCH" ]]; then
         echo "Using beta branch: ${BETA_BRANCH}"
@@ -240,16 +234,14 @@ else
         echo "Server binary found. Skipping validation for faster startup."
     fi
 
-    # SteamCMD does not fail when Steam is unreachable, it loops on
-    # "Retrying..." forever, which hangs the container silently. Check first so
-    # a genuinely offline host is detected in seconds instead of never.
+    # SteamCMD hangs silently on "Retrying..." when Steam is unreachable,
+    # rather than failing. Check first so offline is detected in seconds.
     steam_reachable() {
         curl -sS --max-time 8 -o /dev/null https://api.steampowered.com/ 2>/dev/null
     }
 
-    # Belt and braces for the case where SteamCMD wedges mid-transfer. Unset by
-    # default, because a first-time install of a large game is legitimately slow
-    # and a fixed limit would break it.
+    # Guards against SteamCMD wedging mid-transfer. Unset by default -- a
+    # first install of a large game is legitimately slow.
     steamcmd_run() {
         if [[ -n "${STEAMCMD_TIMEOUT:-}" ]]; then
             timeout "${STEAMCMD_TIMEOUT}" steamcmd "$@"
@@ -279,8 +271,7 @@ else
     if [[ "$UPDATE_OK" == "1" ]]; then
         echo "Update process complete."
     elif [[ "$HAVE_BINARY" == "1" ]]; then
-        # Starting a slightly stale server beats a restart loop that takes the
-        # server offline because Steam happened to be unreachable.
+        # A stale server beats a restart loop over a transient Steam outage.
         echo "WARNING: SteamCMD failed after 3 attempts. Starting the existing install anyway." >&2
     else
         echo "Error: SteamCMD failed and there is no existing install to fall back on." >&2
@@ -288,9 +279,8 @@ else
     fi
 fi
 
-# Fail with a clear message rather than letting exec fail. Without this the
-# container restart-loops with no explanation, which is what a wrong --binary
-# path or a beta branch that does not exist actually looks like.
+# Fail clearly here, not inside exec -- a wrong --binary or bad --beta
+# would otherwise just restart-loop with no explanation.
 if [[ ! -f "${SERVER_BINARY_PATH}" ]]; then
     echo "Error: no server binary at ${SERVER_BINARY_PATH} after the update." >&2
     echo "       Check --binary, and that --app-id and --beta are correct." >&2
@@ -302,9 +292,8 @@ if [[ ! -x "${SERVER_BINARY_PATH}" ]]; then
     chmod +x "${SERVER_BINARY_PATH}"
 fi
 
-# Hooks run after the install is in place but before the server starts, which
-# is where mod installs and config rewrites belong. Run as root, so a hook can
-# fix up anything; ownership is normalised afterwards.
+# Hooks run after the install, before the server starts -- mod installs,
+# config rewrites. Run as root; ownership is normalised afterwards.
 if compgen -G "/custom-init.d/*.sh" > /dev/null; then
     for hook in /custom-init.d/*.sh; do
         echo "Running hook: ${hook}"
@@ -319,8 +308,7 @@ fi
 
 ensure_ownership "${INSTALL_DIR}"
 
-# Launch the server - use exec to replace this process with the server
-# This ensures proper stdin/stdout/signal handling
+# exec replaces this process with the server, for correct signal handling.
 export RUN_AS_USER="$USER_NAME"
 if [[ "$USE_WINE" == "1" ]]; then
     exec /start-wine.sh "$SERVER_BINARY_PATH" "${SERVER_ARGS[@]}"

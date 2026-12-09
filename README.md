@@ -40,23 +40,21 @@ services to copy from. The rest of this file is the reference.
 
 ## Images and build targets
 
-Two variants, available both as published images and as local build targets —
-pick whichever fits a given service:
+Two variants, as published images or local build targets:
 
 | Variant | Published tag | Build target | Use for |
 |---|---|---|---|
 | base | `ghcr.io/alistair1231/steamcmd-server:latest` | `base` | Linux-native servers. Nearly everything. |
 | wine | `ghcr.io/alistair1231/steamcmd-server:wine` | `wine` | Windows-only servers. Adds Wine, Xvfb and fonts. |
 
-`:latest` **is** the base/native image — not "whatever was pushed most
-recently." CI publishes both tags from the same `_build/Dockerfile` on every
-push to `main` (see `.github/workflows/ci.yml`).
+`:latest` is the base/native image, not "most recent build." CI publishes
+both tags on every push to `main`.
 
 ```yaml
-# Pull the published image — no local build, no checkout needed.
+# Pull the published image.
 image: ghcr.io/alistair1231/steamcmd-server:latest   # or :wine
 
-# Or build it yourself from this repo's _build/ directory.
+# Or build it yourself.
 build:
   context: ./_build
   target: base      # or: wine
@@ -64,24 +62,20 @@ build:
 
 `compose.yml.example` shows both forms side by side.
 
-Check before choosing the wine variant, because directory names lie —
-Killing Floor 2 ships a native Linux binary in a folder called `Win64`:
+Check with `file` before choosing wine — directory names lie. KF2 ships a
+native Linux binary inside a folder called `Win64`:
 
 ```bash
 file /path/to/server/binary
-# ELF 64-bit LSB executable  -> the base image/target
-# PE32+ executable           -> the wine image/target
+# ELF 64-bit LSB executable  -> base
+# PE32+ executable           -> wine
 ```
 
-A Windows binary run on the base image fails immediately, with a clear error
-(wine isn't installed there). A Linux binary run under Wine is worse: it
-starts and exits with no error, which looks like a crash loop.
+Windows binary on base: fails immediately with a clear error. Linux binary
+under wine: starts and exits with no error, which looks like a crash loop.
 
-The wine image defaults to Wine mode on its own — you don't need to pass
-`--wine` there. Pass `--no-wine` on it to run a native binary instead (the
-wine image is a superset of the base image, so this works, it's just rarely
-what you want). On the base image, `--wine` always fails, since wine isn't
-installed there at all.
+`--wine` is the wine image's default; pass `--no-wine` there to run a
+native binary instead. On base, `--wine` always fails.
 
 ## Arguments
 
@@ -99,10 +93,8 @@ Passed via `command:`.
 | `--` | Everything after this goes to the server untouched. |
 
 > **`command:` must be a YAML list if any argument contains `&`.**
-> Compose shell-splits a string command, so
-> `map?a=1&b=2` silently becomes `map?a=1` and the rest of your settings are
-> discarded without a warning. This is easy to miss, because the server starts
-> fine and just ignores half its configuration.
+> Compose shell-splits a string command, so `map?a=1&b=2` silently becomes
+> `map?a=1` — the rest is dropped with no warning, and the server still starts.
 
 ```yaml
 command:
@@ -121,7 +113,7 @@ command:
 | `PUID`, `PGID` | Run the server as this uid/gid. Default 1000. |
 | `VALIDATE=1` | Force SteamCMD to verify an existing install. |
 | `SKIP_UPDATE=1` | Start without contacting Steam at all. |
-| `STEAMCMD_TIMEOUT` | Seconds before a wedged SteamCMD run is aborted. Unset by default, because a first install is legitimately slow. |
+| `STEAMCMD_TIMEOUT` | Seconds before a wedged SteamCMD run is aborted. Unset by default (first installs are slow). |
 | `WINE_SHUTDOWN_TIMEOUT` | Seconds to wait for Wine to exit on shutdown. Default 30. |
 | `DEBUG=1` | Shell tracing. **Prints the server argument list, so it will put passwords in `docker logs`.** Off by default. |
 
@@ -134,17 +126,15 @@ The install dir is checked on every start:
 - `VALIDATE=1` — update with validation anyway
 - `SKIP_UPDATE=1` — no Steam contact at all
 
-If Steam cannot be reached, the update is retried three times. After that an
-existing install starts anyway, slightly stale, rather than leaving the server
-offline because Steam was down. With no install to fall back on, the container
-exits with an explanation.
+If Steam is unreachable, retries three times, then starts the existing install
+anyway rather than staying offline. With no install to fall back on, exits
+with an explanation.
 
 ## Hooks
 
-Anything in `/custom-init.d/*.sh` runs in filename order after the update and
-before the server starts. Hooks run as root, and ownership is normalised
-afterwards, so a file a hook creates ends up owned by the server user. A hook
-that exits non-zero warns and is skipped rather than taking the server down.
+`/custom-init.d/*.sh` runs in filename order, after the update and before the
+server starts. Runs as root; ownership is normalised afterwards. A failing
+hook warns and is skipped, not fatal.
 
 ```yaml
 volumes:
@@ -157,10 +147,9 @@ Two mechanisms, easily confused:
 
 - **`env_file:`** puts variables inside the container. Use it when the server
   reads its own settings from the environment.
-- **`.env`** at the project root is what Compose substitutes into `${...}` in
-  `compose.yml`. Use it when the value has to appear on the server's command
-  line. `env_file` will not work for that; the variable is still unset when
-  Compose parses the file.
+- **`.env`** at the project root feeds `${...}` substitution in `compose.yml`.
+  Use it when a value must appear on the server's command line — `env_file`
+  can't do that; the variable is still unset when Compose parses the file.
 
 `.env` and `_env/*.env` are gitignored.
 
@@ -183,18 +172,16 @@ SIGKILL, which is not enough for a game mid-save.
 stop_grace_period: 2m
 ```
 
-`STOPSIGNAL SIGINT` is delivered straight to the server process, which is why
-the entrypoint `exec`s it. For Wine, SIGINT does not reliably reach the game
-through the Wine loader, so the Wine path traps it and shuts the prefix down
-with `wineserver -k` instead. Add `init: true` to Wine services so the orphans
-Wine leaves behind get reaped.
+`STOPSIGNAL SIGINT` reaches the server directly, because the entrypoint
+`exec`s it. Wine doesn't forward SIGINT reliably, so that path traps it and
+runs `wineserver -k` instead. Add `init: true` on Wine services to reap its
+orphans.
 
 ## Privileges
 
-The container starts as root, because SteamCMD's cache is mounted under
-`/root` and the install dir needs its ownership fixed. Only the server process
-drops privileges, via `gosu`. `--root` keeps the server as root for the few
-that need it.
+Starts as root (SteamCMD's cache is under `/root`, and ownership needs
+fixing). Only the server process drops privileges, via `gosu`. `--root` keeps
+it root for the few that need that.
 
 ## Volumes
 
@@ -205,8 +192,8 @@ volumes:
   - ./_build/custom-init.d:/custom-init.d:ro           # hooks, optional
 ```
 
-The cache is mounted under `/root` on purpose: SteamCMD runs as root. Point
-several services at the same cache to avoid re-downloading shared depots.
+Mounted under `/root` because SteamCMD runs as root. Share one cache across
+services to skip re-downloading shared depots.
 
 ## Troubleshooting
 

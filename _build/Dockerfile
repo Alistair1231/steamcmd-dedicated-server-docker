@@ -38,9 +38,8 @@ FROM base AS wine
 
 ARG DEBIAN_FRONTEND=noninteractive
 
-# fonts-wine is explicit because wine declares no Recommends, so it is not
-# pulled in automatically; without it Wine apps fail to render text.
-# winbind provides NTLM, which some Windows servers expect.
+# fonts-wine is explicit: wine has no Recommends, and without it text
+# doesn't render. winbind provides NTLM for some servers.
 RUN apt-get update && \
   apt-get install -y --no-install-recommends \
   fonts-wine \
@@ -55,8 +54,7 @@ ENV WINEPREFIX=/data/.wine
 
 RUN mkdir -p /data/.wine /root/.cache/fontconfig
 
-# Ubuntu ships wineserver only in an arch-specific libdir, not on PATH, so
-# "wineserver -k" fails unless it is linked. The graceful shutdown needs it.
+# wineserver isn't on PATH in Ubuntu's package -- link it; shutdown needs it.
 RUN ln -s "$(find /usr/lib -name wineserver -type f -print -quit)" /usr/local/bin/wineserver && \
   wineserver --version
 

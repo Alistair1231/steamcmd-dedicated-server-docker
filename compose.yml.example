@@ -31,17 +31,14 @@
 #   Mount scripts at /custom-init.d/*.sh to run them after the SteamCMD
 #   update and before the server starts: mod installs, config rewrites.
 #
-# Secrets: two different mechanisms, easily confused
+# Secrets: two mechanisms, easily confused
 #
-#   env_file:   injects variables into the container. Use it when the server
-#               itself reads them from the environment.
-#   .env        at the project root is what Compose substitutes into ${...}
-#               in a compose file. Use it when a value has to appear on the
-#               server's command line -- env_file will NOT work for that,
-#               the variable is still unset when Compose parses the file.
+#   env_file:   injects variables into the container (server reads its own env)
+#   .env        feeds ${...} substitution in this file -- needed when a value
+#               must appear on the server's command line; env_file can't do that
 #
-#   Create your own .env next to this file if you need that; it's gitignored,
-#   same as _env/*.env.
+#   Create your own .env next to this file if you need it; gitignored, same as
+#   _env/*.env.
 #
 # Server console
 #
@@ -54,22 +51,19 @@
 #   ghcr.io/alistair1231/steamcmd-server:wine     adds Wine, Xvfb, fonts
 #
 #   Most services below just pull one of these. barotrauma builds from
-#   ./_build instead, to show that path too -- use it if you need to
-#   customize the image itself (extra packages, a patched entrypoint).
+#   ./_build instead -- use that if you need to customize the image itself.
 #
 # Notes
 #
-#   The SteamCMD cache is mounted at /root/.local/share/Steam because the
-#   update runs as root; only the server process drops privileges. Sharing
-#   one cache between services avoids re-downloading shared depots.
+#   The SteamCMD cache is mounted at /root/.local/share/Steam (update runs as
+#   root). Share one cache between services to skip re-downloading depots.
 #
-#   stop_grace_period matters. Most games save on shutdown, and Docker's
-#   10s default is not enough; the server gets SIGKILLed mid-save.
+#   stop_grace_period matters. Docker's 10s default isn't enough to save.
 #
-#   If any argument contains & (or any other shell metacharacter), write
-#   `command:` as a YAML LIST, not a block/folded string. Compose shell-splits
-#   a string command, so `map?a=1&b=2` silently becomes `map?a=1` and the rest
-#   of your settings are thrown away without warning. See kf2 below.
+#   If any argument contains & (or another shell metacharacter), write
+#   `command:` as a YAML LIST, not a string. Compose shell-splits a string
+#   command, so `map?a=1&b=2` silently becomes `map?a=1` -- no warning. See
+#   kf2 below.
 # ---------------------------------------------------------------------------
 
 services:
@@ -118,15 +112,10 @@ services:
       --app-id 1690800
       --binary /data/FactoryServer.sh
 
-  # Shows list-form command, required here because the URL contains &.
-  #
-  # Note this runs on :latest (base), NOT :wine. KF2 ships its dedicated
-  # server as a native Linux ELF even though it lives in a directory called
-  # Win64 -- check with `file` before reaching for Wine:
-  #   file /path/to/server/binary
-  #
-  # AdminPassword below is a placeholder. Change it before running this for
-  # real, and don't commit a real one into your own compose.yml.
+  # Shows list-form command (the URL contains &). Runs on :latest, not
+  # :wine -- KF2's server is a native Linux ELF despite the Win64 folder;
+  # check with `file` before reaching for Wine. AdminPassword is a
+  # placeholder -- change it, don't commit a real one.
   kf2:
     container_name: kf2
     restart: unless-stopped
@@ -141,9 +130,7 @@ services:
       - "7707:7707/udp"
       - "20560:20560/udp"
       - "8080:8080/tcp"
-    # List form is required here: the URL contains &, which Compose would
-    # otherwise treat as a shell metacharacter and truncate the argument at.
-    # Everything after webadminport would silently be lost as a string.
+    # List form required: a string command would truncate at the first &.
     command:
       - --app-id
       - "232130"
@@ -152,9 +139,7 @@ services:
       - --
       - "kf-bioticslab?webadminport=8080&queryport=20560&port=7707&bUsesPresence=False&AdminName=admin&AdminPassword=change-me"
 
-  # Shows --root for a server that will not run unprivileged, a
-  # /custom-init.d hook for installing mods, and build: instead of image:
-  # (see the Images note above for when you'd want that).
+  # Shows --root, a /custom-init.d hook, and build: instead of image:.
   barotrauma:
     container_name: barotrauma
     restart: unless-stopped
@@ -182,14 +167,12 @@ services:
       --app-id 1026340
       --binary /data/DedicatedServer
 
-  # Template for a server that genuinely has no Linux build, showing the
-  # :wine image and init: true to reap the processes Wine orphans. --wine
-  # is left off: it's the default on this image.
+  # Template for a server with no Linux build: :wine image, init: true to
+  # reap Wine's orphans. --wine omitted -- it's this image's default.
   #
-  # Confirm there is no native binary first. `file` on the server executable
-  # should say "PE32+ ... MS Windows"; if it says ELF, use :latest instead --
-  # Wine will run an ELF binary and then exit without explaining itself.
-  # Fill in your own app id, binary path and ports.
+  # Confirm with `file` first: ELF means use :latest instead, since Wine
+  # will run it and exit without explaining itself. Fill in your own app
+  # id, binary path and ports.
   #
   # windows-server:
   #   container_name: windows-server

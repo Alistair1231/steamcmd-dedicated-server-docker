@@ -26,10 +26,8 @@ run_as() {
     fi
 }
 
-# "docker restart" reuses the container filesystem, so a container that was
-# killed rather than stopped leaves both of these behind. The lock makes Xvfb
-# refuse the display; the leftover socket is worse, because it makes the
-# display look ready when nothing is serving it. Clear both.
+# A killed (not stopped) container leaves both behind on restart: the
+# lock blocks Xvfb, the stale socket falsely looks ready. Clear both.
 rm -f "/tmp/.X${DISPLAY_NUM}-lock" "/tmp/.X11-unix/X${DISPLAY_NUM}"
 
 echo "Starting Xvfb on :${DISPLAY_NUM}"
@@ -37,9 +35,9 @@ Xvfb ":${DISPLAY_NUM}" -screen 0 1024x768x16 &
 XVFB_PID=$!
 export DISPLAY=":${DISPLAY_NUM}"
 
-# Probe with a real X connection rather than testing for the socket file. A
-# socket can exist without anything accepting on it, and Wine started against
-# a dead display exits immediately with no useful error.
+# Probe with a real connection, not just the socket file -- a socket can
+# exist with nothing listening, and Wine against a dead display fails
+# silently.
 XVFB_READY=0
 for _ in $(seq 1 50); do
     if xdpyinfo -display ":${DISPLAY_NUM}" >/dev/null 2>&1; then
@@ -58,10 +56,9 @@ if [[ "$XVFB_READY" != "1" ]]; then
 fi
 echo "Xvfb ready"
 
-# SIGINT goes to the Wine loader, which frequently does not pass it on to the
-# game, so the server would be SIGKILLed without ever saving. Tear the prefix
-# down explicitly instead. This is why the server is not exec'd here: this
-# script has to stay pid 1 to receive the signal and run this trap.
+# SIGINT often doesn't reach the game through the Wine loader, so tear
+# the prefix down explicitly. Not exec'd here because this script must
+# stay pid 1 to catch the signal.
 # shellcheck disable=SC2329  # invoked via trap
 graceful_shutdown() {
     echo "Shutting down: asking wineserver to terminate the prefix"
@@ -73,8 +70,8 @@ graceful_shutdown() {
         waited=$(( waited + 1 ))
     done
 
-    # Never hang here: a stuck Wine process must not burn the whole compose
-    # stop_grace_period and end in a SIGKILL that skips the save.
+    # Never hang here -- a stuck process must not burn stop_grace_period
+    # into a save-skipping SIGKILL.
     if kill -0 "$WINE_PID" 2>/dev/null; then
         echo "Wine still running after ${WINE_SHUTDOWN_TIMEOUT}s; terminating" >&2
         kill -TERM "$WINE_PID" 2>/dev/null || true
