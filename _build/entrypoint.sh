@@ -256,6 +256,20 @@ else
     fi
 fi
 
+# Fail with a clear message rather than letting exec fail. Without this the
+# container restart-loops with no explanation, which is what a wrong --binary
+# path or a beta branch that does not exist actually looks like.
+if [[ ! -f "${SERVER_BINARY_PATH}" ]]; then
+    echo "Error: no server binary at ${SERVER_BINARY_PATH} after the update." >&2
+    echo "       Check --binary, and that --app-id and --beta are correct." >&2
+    exit 1
+fi
+
+if [[ ! -x "${SERVER_BINARY_PATH}" ]]; then
+    echo "Making ${SERVER_BINARY_PATH} executable"
+    chmod +x "${SERVER_BINARY_PATH}"
+fi
+
 # Hooks run after the install is in place but before the server starts, which
 # is where mod installs and config rewrites belong. Run as root, so a hook can
 # fix up anything; ownership is normalised afterwards.

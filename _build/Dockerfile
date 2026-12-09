@@ -46,6 +46,7 @@ RUN apt-get update && \
   fonts-wine \
   wine \
   winbind \
+  x11-utils \
   xvfb && \
   rm -rf /var/lib/apt/lists/*
 

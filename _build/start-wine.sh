@@ -26,30 +26,34 @@ run_as() {
     fi
 }
 
-# A container that was killed rather than stopped leaves this behind, and Xvfb
-# refuses to start on a display it believes is already in use.
-if [[ -f "/tmp/.X${DISPLAY_NUM}-lock" ]]; then
-    echo "Removing stale X lock from a previous run"
-    rm -f "/tmp/.X${DISPLAY_NUM}-lock"
-fi
+# "docker restart" reuses the container filesystem, so a container that was
+# killed rather than stopped leaves both of these behind. The lock makes Xvfb
+# refuse the display; the leftover socket is worse, because it makes the
+# display look ready when nothing is serving it. Clear both.
+rm -f "/tmp/.X${DISPLAY_NUM}-lock" "/tmp/.X11-unix/X${DISPLAY_NUM}"
 
 echo "Starting Xvfb on :${DISPLAY_NUM}"
 Xvfb ":${DISPLAY_NUM}" -screen 0 1024x768x16 &
 XVFB_PID=$!
 export DISPLAY=":${DISPLAY_NUM}"
 
-# Wait for the display to accept connections rather than racing it. Wine fails
-# in confusing ways if it starts before X is listening.
+# Probe with a real X connection rather than testing for the socket file. A
+# socket can exist without anything accepting on it, and Wine started against
+# a dead display exits immediately with no useful error.
+XVFB_READY=0
 for _ in $(seq 1 50); do
-    [[ -S "/tmp/.X11-unix/X${DISPLAY_NUM}" ]] && break
+    if xdpyinfo -display ":${DISPLAY_NUM}" >/dev/null 2>&1; then
+        XVFB_READY=1
+        break
+    fi
     if ! kill -0 "$XVFB_PID" 2>/dev/null; then
         echo "Error: Xvfb exited before the display was ready" >&2
         exit 1
     fi
     sleep 0.2
 done
-if [[ ! -S "/tmp/.X11-unix/X${DISPLAY_NUM}" ]]; then
-    echo "Error: Xvfb did not come up within 10s" >&2
+if [[ "$XVFB_READY" != "1" ]]; then
+    echo "Error: display :${DISPLAY_NUM} did not accept connections within 10s" >&2
     exit 1
 fi
 echo "Xvfb ready"
