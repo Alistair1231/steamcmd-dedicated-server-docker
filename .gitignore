@@ -1,0 +1,32 @@
+# Whitelist: ignore everything, then re-allow only the image source.
+# Git does not descend into an ignored directory, so each directory must be
+# un-ignored before its contents can be.
+#
+# Deliberately NOT tracked:
+#   compose.yml   -- the private live stack (see compose.yml.example instead)
+#   _gamefiles/   -- game installs, save data and the SteamCMD cache
+#   _env/*.env    -- real credentials (only *.env.example is tracked)
+
+/*
+
+!/.gitignore
+!/README.md
+!/compose.yml.example
+!/LICENSE
+
+!/.github/
+
+!/_build/
+/_build/*
+!/_build/Dockerfile
+!/_build/Dockerfile.wine
+!/_build/entrypoint.sh
+!/_build/start-wine.sh
+!/_build/custom-init.d/
+!/_build/tmodloader/
+/_build/tmodloader/*
+!/_build/tmodloader/Dockerfile
+
+!/_env/
+/_env/*
+!/_env/*.env.example

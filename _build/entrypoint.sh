@@ -9,6 +9,7 @@ SERVER_BINARY_PATH=""
 SERVER_ARGS=()
 INSTALL_DIR="/data"
 BETA_BRANCH=""
+USER_NAME="ubuntu"
 
 # Help function
 show_help() {
@@ -20,6 +21,7 @@ Required arguments:
     --binary PATH            Path to the server binary executable
 
 Optional arguments:
+    --root                   Run as root
     --wine                   Run the server using Wine
     --install-dir DIR        Installation directory (default: /data)
     --beta BRANCH            Install and run a specific beta branch
@@ -59,6 +61,10 @@ while [[ $# -gt 0 ]]; do
             fi
             SERVER_BINARY_PATH="$2"
             shift 2
+            ;;
+        --root)
+            USER_NAME="root"
+            shift 1
             ;;
         --install-dir)
             if [[ -z "$2" ]] || [[ "$2" == -* ]]; then
@@ -140,18 +146,14 @@ sudo steamcmd +force_install_dir "${INSTALL_DIR}" \
     +exit
 echo "Update process complete."
 
-echo "Ensure the ${INSTALL_DIR} directory is owned by the ubuntu user"
-sudo chown -R ubuntu:ubuntu "${INSTALL_DIR}"
-
 # Launch the server - use exec to replace this process with the server
 # This ensures proper stdin/stdout/signal handling
 if [[ "$USE_WINE" == "1" ]]; then
-    echo "Starting Xvfb"
-    Xvfb :0 -screen 0 1024x768x16 &
-    export DISPLAY=:0
-    echo "Starting server with Wine: $SERVER_BINARY_PATH ${SERVER_ARGS[*]}"
-    exec gosu ubuntu wine "$SERVER_BINARY_PATH" "${SERVER_ARGS[@]}"
+    exec /start-wine.sh "$SERVER_BINARY_PATH" "${SERVER_ARGS[@]}"
 else
+    echo "Ensure the ${INSTALL_DIR} directory is owned by the ubuntu user"
+    sudo chown -R ubuntu:ubuntu "${INSTALL_DIR}"
+
     echo "Executing: $SERVER_BINARY_PATH ${SERVER_ARGS[*]}"
-    exec gosu ubuntu "$SERVER_BINARY_PATH" "${SERVER_ARGS[@]}"
+    gosu $USER_NAME "$SERVER_BINARY_PATH" "${SERVER_ARGS[@]}"
 fi

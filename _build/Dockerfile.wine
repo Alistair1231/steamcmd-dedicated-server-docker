@@ -4,22 +4,21 @@ ARG DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && \
   apt-get install -y \
-  wine-stable gosu curl \
+  wine-stable gosu sudo curl \
   xvfb && \  
   rm -rf /var/lib/apt/lists/*
 
 ENV WINEPREFIX=/data/.wine
 RUN mkdir -p /data/.wine  && \
-  mkdir -p /home/ubuntu/.cache/fontconfig && \
-  chown -R ubuntu:ubuntu /data /data/.wine && \
-  echo "ubuntu ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
+  mkdir -p /root/.cache/fontconfig && \
+  chown -R root:root /data /data/.wine
 
 # Entrypoint
 COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh && \
-  chown ubuntu:ubuntu /entrypoint.sh
+COPY start-wine.sh /start-wine.sh
+RUN chmod +x /entrypoint.sh /start-wine.sh && \
+  chown root:root /entrypoint.sh /start-wine.sh
 
-USER ubuntu
 WORKDIR /data
 
 STOPSIGNAL SIGINT
