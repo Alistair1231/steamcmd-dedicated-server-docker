@@ -21,11 +21,11 @@ RUN apt-get update && \
   rm -rf /var/lib/apt/lists/*
 
 COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
 
-# Scripts dropped in here run after the SteamCMD update and before the server
-# starts -- mod installs, config patching. Empty by default.
-RUN mkdir -p /custom-init.d
+# /custom-init.d holds scripts that run after the SteamCMD update and before
+# the server starts -- mod installs, config patching. Empty by default.
+RUN chmod +x /entrypoint.sh && \
+  mkdir -p /custom-init.d
 
 WORKDIR /data
 

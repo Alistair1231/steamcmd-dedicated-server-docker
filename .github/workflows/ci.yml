@@ -1,0 +1,153 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: shellcheck
+        uses: ludeeus/action-shellcheck@master
+        env:
+          SHELLCHECK_OPTS: -e SC1091
+        with:
+          scandir: ./_build
+
+      - name: hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: _build/Dockerfile
+          # DL3008: pinning apt versions would break on every Ubuntu point
+          # release; the base image tag is pinned instead.
+          ignore: DL3008
+
+      - name: compose example is valid
+        run: |
+          cp .env.example .env
+          docker compose -f compose.yml.example config -q
+
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [base, wine]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: build ${{ matrix.target }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ./_build
+          target: ${{ matrix.target }}
+          push: false
+          load: true
+          tags: steamcmd-server:${{ matrix.target }}
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+
+      - name: smoke test the entrypoint
+        run: |
+          set -euo pipefail
+          img=steamcmd-server:${{ matrix.target }}
+          fails=0
+
+          # These runs are expected to exit non-zero, so capture the output
+          # instead of piping: pipefail would otherwise report the deliberate
+          # failure as a test failure.
+          run_out() { docker run --rm "$img" "$@" 2>&1 || true; }
+
+          expect() {
+            local desc="$1" want="$2" out="$3"
+            if printf '%s' "$out" | grep -q -- "$want"; then
+              echo "ok   - $desc"
+            else
+              echo "FAIL - $desc (expected to find: $want)"
+              printf '%s\n' "$out" | sed 's/^/       /'
+              fails=$((fails + 1))
+            fi
+          }
+
+          reject() {
+            local desc="$1" bad="$2" out="$3"
+            if printf '%s' "$out" | grep -q -- "$bad"; then
+              echo "FAIL - $desc (unexpectedly found: $bad)"
+              fails=$((fails + 1))
+            else
+              echo "ok   - $desc"
+            fi
+          }
+
+          expect "--help prints usage"        'Usage:'              "$(run_out --help)"
+          expect "--root is documented"       '--root'              "$(run_out --help)"
+          expect "non-numeric app id refused" 'APP_ID must be numeric' "$(run_out --app-id abc --binary /x)"
+          expect "missing app id refused"     'app-id is required'  "$(run_out --binary /x)"
+          expect "missing binary refused"     'binary is required'  "$(run_out --app-id 1007)"
+
+          # Tracing echoes the server argument list, which carries passwords.
+          reject "tracing off by default"     '^+ '                 "$(run_out --app-id abc --binary /x)"
+          expect "DEBUG=1 enables tracing"    '^+ ' \
+            "$(docker run --rm -e DEBUG=1 "$img" --app-id abc --binary /x 2>&1 || true)"
+
+          # --help must still exit 0.
+          docker run --rm "$img" --help >/dev/null
+
+          echo "failures: $fails"
+          test "$fails" -eq 0
+
+      - name: wine is present and modern
+        if: matrix.target == 'wine'
+        run: |
+          set -euo pipefail
+          img=steamcmd-server:wine
+          docker run --rm --entrypoint wine "$img" --version
+          # wine-stable was Ubuntu's transitional package for 3.0.1
+          docker run --rm --entrypoint wine "$img" --version | grep -qv '^wine-3\.'
+          docker run --rm --entrypoint sh "$img" -c 'command -v wineserver && command -v xdpyinfo'
+
+  publish:
+    needs: [lint, build]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: push base -> :latest
+        uses: docker/build-push-action@v6
+        with:
+          context: ./_build
+          target: base
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/steamcmd-server:latest
+          cache-from: type=gha,scope=base
+
+      - name: push wine -> :wine
+        uses: docker/build-push-action@v6
+        with:
+          context: ./_build
+          target: wine
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/steamcmd-server:wine
+          cache-from: type=gha,scope=wine
