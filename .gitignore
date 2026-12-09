@@ -2,10 +2,15 @@
 # Git does not descend into an ignored directory, so each directory must be
 # un-ignored before its contents can be.
 #
-# Deliberately NOT tracked:
-#   compose.yml   -- the private live stack (see compose.yml.example instead)
-#   _gamefiles/   -- game installs, save data and the SteamCMD cache
-#   _env/*.env    -- real credentials (only *.env.example is tracked)
+# _env/, _gamefiles/ and _build/custom-init.d/ are tracked as empty
+# directories (via .gitkeep), so a fresh clone has the full layout the
+# README describes -- but everything real that ends up inside them is
+# blacklisted, not individually whitelisted, so nothing private can slip
+# through a careless `git add -A`:
+#   compose.yml             -- the private live stack (see compose.yml.example)
+#   _gamefiles/*            -- game installs, save data, the SteamCMD cache
+#   _env/*                  -- real credentials (*.env.example stays tracked)
+#   _build/custom-init.d/*  -- real hook scripts, specific to one deployment
 
 /*
 
@@ -24,7 +29,14 @@
 !/_build/entrypoint.sh
 !/_build/start-wine.sh
 !/_build/custom-init.d/
+/_build/custom-init.d/*
+!/_build/custom-init.d/.gitkeep
 
 !/_env/
 /_env/*
 !/_env/*.env.example
+!/_env/.gitkeep
+
+!/_gamefiles/
+/_gamefiles/*
+!/_gamefiles/.gitkeep
