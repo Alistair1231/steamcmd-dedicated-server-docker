@@ -256,6 +256,21 @@ else
     fi
 fi
 
+# Hooks run after the install is in place but before the server starts, which
+# is where mod installs and config rewrites belong. Run as root, so a hook can
+# fix up anything; ownership is normalised afterwards.
+if compgen -G "/custom-init.d/*.sh" > /dev/null; then
+    for hook in /custom-init.d/*.sh; do
+        echo "Running hook: ${hook}"
+        # A broken mod script should not take the server offline.
+        if ! bash "$hook"; then
+            echo "WARNING: hook ${hook} exited non-zero; continuing." >&2
+        fi
+    done
+else
+    echo "No hooks in /custom-init.d"
+fi
+
 ensure_ownership "${INSTALL_DIR}"
 
 # Launch the server - use exec to replace this process with the server
