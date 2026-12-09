@@ -48,6 +48,7 @@ Environment variables:
     SKIP_UPDATE=1            Skip SteamCMD entirely and start the server
     DEBUG=1                  Enable shell tracing (prints secrets; off by default)
     STEAMCMD_TIMEOUT=SECS    Abort a wedged SteamCMD run (default: no limit)
+    WINE_SHUTDOWN_TIMEOUT    Seconds to wait for Wine to exit (default: 30)
 
 Hooks:
     /custom-init.d/*.sh      Run after the update, before the server starts
