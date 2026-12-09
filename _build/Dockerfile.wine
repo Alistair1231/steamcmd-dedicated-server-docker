@@ -1,23 +1,26 @@
-FROM steamcmd/steamcmd:latest
+FROM steamcmd/steamcmd:ubuntu-26
 
 ARG DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && \
-  apt-get install -y \
-  wine-stable gosu sudo curl \
-  xvfb && \  
+  apt-get install -y --no-install-recommends \
+  curl \
+  fonts-wine \
+  gosu \
+  sudo \
+  wine \
+  winbind \
+  xvfb && \
   rm -rf /var/lib/apt/lists/*
 
 ENV WINEPREFIX=/data/.wine
-RUN mkdir -p /data/.wine  && \
-  mkdir -p /root/.cache/fontconfig && \
-  chown -R root:root /data /data/.wine
+RUN mkdir -p /data/.wine /root/.cache/fontconfig && \
+  chown -R root:root /data
 
 # Entrypoint
 COPY entrypoint.sh /entrypoint.sh
 COPY start-wine.sh /start-wine.sh
-RUN chmod +x /entrypoint.sh /start-wine.sh && \
-  chown root:root /entrypoint.sh /start-wine.sh
+RUN chmod +x /entrypoint.sh /start-wine.sh
 
 WORKDIR /data
 
