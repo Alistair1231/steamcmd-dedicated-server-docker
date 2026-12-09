@@ -110,19 +110,23 @@ services:
       --app-id 1690800
       --binary /data/FactoryServer.sh
 
-  # Windows-only server under Wine. Note target: wine, init: true to reap the
-  # processes Wine orphans, and the admin password coming from the root .env
-  # rather than being written here in plaintext.
+  # Shows the admin password coming from the root .env rather than being
+  # written here in plaintext, and list-form command (required: the URL
+  # contains &).
+  #
+  # Note this runs on target: base, NOT wine. KF2 ships its dedicated server
+  # as a native Linux ELF even though it lives in a directory called Win64 --
+  # check with `file` before reaching for Wine:
+  #   file /path/to/server/binary
   kf2:
     container_name: kf2
     restart: unless-stopped
     stdin_open: true
     tty: true
-    init: true
     stop_grace_period: 2m
     build:
       context: ./_build
-      target: wine
+      target: base
     volumes:
       - ./_gamefiles/steamcache:/root/.local/share/Steam
       - ./_gamefiles/kf2/data:/data
@@ -132,8 +136,8 @@ services:
       - "8080:8080/tcp"
     # List form is required here: the URL contains &, which Compose would
     # otherwise treat as a shell metacharacter and truncate the argument at.
+    # Everything after webadminport would silently be lost as a string.
     command:
-      - --wine
       - --app-id
       - "232130"
       - --binary
@@ -141,8 +145,8 @@ services:
       - --
       - "kf-bioticslab?webadminport=8080&queryport=20560&port=7707&bUsesPresence=False&AdminName=${KF2_ADMIN_NAME}&AdminPassword=${KF2_ADMIN_PASSWORD}"
 
-  # Shows --root for a server that will not run unprivileged, --beta for a
-  # branch, and a /custom-init.d hook for installing mods.
+  # Shows --root for a server that will not run unprivileged, and a
+  # /custom-init.d hook for installing mods.
   barotrauma:
     container_name: barotrauma
     restart: unless-stopped
@@ -168,5 +172,32 @@ services:
     command: >
       --root
       --app-id 1026340
-      --beta unstable
       --binary /data/DedicatedServer
+
+  # Template for a server that genuinely has no Linux build, showing the wine
+  # target, --wine, and init: true to reap the processes Wine orphans.
+  #
+  # Confirm there is no native binary first. `file` on the server executable
+  # should say "PE32+ ... MS Windows"; if it says ELF, use target: base and
+  # drop --wine, because Wine will run it and then exit without explaining
+  # itself. Fill in your own app id, binary path and ports.
+  #
+  # windows-server:
+  #   container_name: windows-server
+  #   restart: unless-stopped
+  #   stdin_open: true
+  #   tty: true
+  #   init: true
+  #   stop_grace_period: 2m
+  #   build:
+  #     context: ./_build
+  #     target: wine
+  #   volumes:
+  #     - ./_gamefiles/steamcache:/root/.local/share/Steam
+  #     - ./_gamefiles/windows-server:/data
+  #   ports:
+  #     - "27015:27015/udp"
+  #   command: >
+  #     --wine
+  #     --app-id 000000
+  #     --binary /data/Server.exe
