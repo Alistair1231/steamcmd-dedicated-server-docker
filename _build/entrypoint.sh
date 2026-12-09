@@ -1,6 +1,13 @@
 #!/bin/bash
 set -e
-set -x
+set -o pipefail
+
+# Tracing is opt-in because it echoes every command, and the server argument
+# list routinely carries admin passwords and RCON secrets straight into
+# "docker logs". Set DEBUG=1 to turn it back on.
+if [[ -n "${DEBUG:-}" ]]; then
+    set -x
+fi
 
 # Default values
 USE_WINE=0
@@ -35,7 +42,18 @@ Examples:
     $(basename "$0") --wine --app-id 123456 --binary /data/server.exe -- -port 27015
     $(basename "$0") --app-id 376030 --binary /data/server.exe --beta experimental -- -port 27015
 
-Note: When using --beta, the branch name is automatically passed to the server as -branchname
+Environment variables:
+    PUID, PGID               Run the server as this uid/gid (default: 1000)
+    VALIDATE=1               Force SteamCMD to validate, even if installed
+    SKIP_UPDATE=1            Skip SteamCMD entirely and start the server
+    DEBUG=1                  Enable shell tracing (prints secrets; off by default)
+    STEAMCMD_TIMEOUT=SECS    Abort a wedged SteamCMD run (default: no limit)
+
+Hooks:
+    /custom-init.d/*.sh      Run after the update, before the server starts
+
+Note: --beta only selects the SteamCMD branch. If your server also needs a
+      branch name on its own command line, pass it yourself after --.
 EOF
 }
 
@@ -163,28 +181,80 @@ ensure_ownership() {
         -exec chown -h "${TARGET_UID}:${TARGET_GID}" {} + 2>/dev/null || true
 }
 
-# Update/validate logic
-NEEDS_VALIDATE=""
-if [ ! -f "${SERVER_BINARY_PATH}" ]; then
-    echo "Server binary not found at ${SERVER_BINARY_PATH}. Assuming first run or corrupted install. Validation required."
-    NEEDS_VALIDATE="validate"
+HAVE_BINARY=0
+[[ -f "${SERVER_BINARY_PATH}" ]] && HAVE_BINARY=1
+
+if [[ -n "${SKIP_UPDATE:-}" ]]; then
+    if [[ "$HAVE_BINARY" == "0" ]]; then
+        echo "Error: SKIP_UPDATE is set but no server binary exists at ${SERVER_BINARY_PATH}" >&2
+        exit 1
+    fi
+    echo "SKIP_UPDATE set; not contacting Steam."
 else
-    echo "Server binary found. Skipping validation for faster startup."
-fi
+    # Validation is slow, so only do it when there is reason to: a missing
+    # binary means a first run or a broken install.
+    APP_UPDATE_ARGS=("${APP_ID}")
+    if [[ -n "$BETA_BRANCH" ]]; then
+        echo "Using beta branch: ${BETA_BRANCH}"
+        APP_UPDATE_ARGS+=(-beta "${BETA_BRANCH}")
+    fi
+    if [[ "$HAVE_BINARY" == "0" ]]; then
+        echo "Server binary not found at ${SERVER_BINARY_PATH}. Assuming first run or corrupted install. Validation required."
+        APP_UPDATE_ARGS+=(validate)
+    elif [[ -n "${VALIDATE:-}" ]]; then
+        echo "VALIDATE set; validating an existing install."
+        APP_UPDATE_ARGS+=(validate)
+    else
+        echo "Server binary found. Skipping validation for faster startup."
+    fi
 
-# Build steamcmd command with optional beta branch
-BETA_FLAG=""
-if [[ -n "$BETA_BRANCH" ]]; then
-    BETA_FLAG="-beta ${BETA_BRANCH}"
-    echo "Using beta branch: ${BETA_BRANCH}"
-fi
+    # SteamCMD does not fail when Steam is unreachable, it loops on
+    # "Retrying..." forever, which hangs the container silently. Check first so
+    # a genuinely offline host is detected in seconds instead of never.
+    steam_reachable() {
+        curl -sS --max-time 8 -o /dev/null https://api.steampowered.com/ 2>/dev/null
+    }
 
-echo "Updating App ID: ${APP_ID} ${NEEDS_VALIDATE} ${BETA_FLAG}"
-sudo steamcmd +force_install_dir "${INSTALL_DIR}" \
-    +login anonymous \
-    +app_update "${APP_ID}" ${BETA_FLAG} ${NEEDS_VALIDATE} \
-    +exit
-echo "Update process complete."
+    # Belt and braces for the case where SteamCMD wedges mid-transfer. Unset by
+    # default, because a first-time install of a large game is legitimately slow
+    # and a fixed limit would break it.
+    steamcmd_run() {
+        if [[ -n "${STEAMCMD_TIMEOUT:-}" ]]; then
+            timeout "${STEAMCMD_TIMEOUT}" steamcmd "$@"
+        else
+            steamcmd "$@"
+        fi
+    }
+
+    UPDATE_OK=0
+    for attempt in 1 2 3; do
+        if ! steam_reachable; then
+            echo "Steam is not reachable (attempt ${attempt}/3)." >&2
+        else
+            echo "Updating App ID ${APP_ID} (attempt ${attempt}/3)"
+            if steamcmd_run +force_install_dir "${INSTALL_DIR}" \
+                +login anonymous \
+                +app_update "${APP_UPDATE_ARGS[@]}" \
+                +exit; then
+                UPDATE_OK=1
+                break
+            fi
+            echo "SteamCMD attempt ${attempt} failed." >&2
+        fi
+        [[ "$attempt" -lt 3 ]] && sleep 15
+    done
+
+    if [[ "$UPDATE_OK" == "1" ]]; then
+        echo "Update process complete."
+    elif [[ "$HAVE_BINARY" == "1" ]]; then
+        # Starting a slightly stale server beats a restart loop that takes the
+        # server offline because Steam happened to be unreachable.
+        echo "WARNING: SteamCMD failed after 3 attempts. Starting the existing install anyway." >&2
+    else
+        echo "Error: SteamCMD failed and there is no existing install to fall back on." >&2
+        exit 1
+    fi
+fi
 
 ensure_ownership "${INSTALL_DIR}"
 
@@ -194,6 +264,6 @@ export RUN_AS_USER="$USER_NAME"
 if [[ "$USE_WINE" == "1" ]]; then
     exec /start-wine.sh "$SERVER_BINARY_PATH" "${SERVER_ARGS[@]}"
 else
-    echo "Executing as ${USER_NAME}: $SERVER_BINARY_PATH ${SERVER_ARGS[*]}"
+    echo "Executing as ${USER_NAME}: ${SERVER_BINARY_PATH} (${#SERVER_ARGS[@]} server args; DEBUG=1 to print them)"
     exec gosu "$USER_NAME" "$SERVER_BINARY_PATH" "${SERVER_ARGS[@]}"
 fi

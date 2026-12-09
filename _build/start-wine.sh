@@ -28,7 +28,7 @@ Xvfb :0 -screen 0 1024x768x16 &
 XVFB_PID=$!
 export DISPLAY=:0
 
-echo "Starting server with Wine as ${RUN_AS_USER}: $SERVER_BINARY_PATH ${SERVER_ARGS[*]}"
+echo "Starting server with Wine as ${RUN_AS_USER}: ${SERVER_BINARY_PATH} (${#SERVER_ARGS[@]} server args; DEBUG=1 to print them)"
 if [[ "$RUN_AS_USER" == "root" ]]; then
     exec wine "$SERVER_BINARY_PATH" "${SERVER_ARGS[@]}"
 else
