@@ -155,5 +155,5 @@ else
     sudo chown -R ubuntu:ubuntu "${INSTALL_DIR}"
 
     echo "Executing: $SERVER_BINARY_PATH ${SERVER_ARGS[*]}"
-    gosu $USER_NAME "$SERVER_BINARY_PATH" "${SERVER_ARGS[@]}"
+    exec gosu "$USER_NAME" "$SERVER_BINARY_PATH" "${SERVER_ARGS[@]}"
 fi
