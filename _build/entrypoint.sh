@@ -29,7 +29,7 @@ Required arguments:
 
 Optional arguments:
     --root                   Run as root
-    --wine                   Run the server using Wine
+    --wine                   Run the server using Wine (installs Windows depots)
     --no-wine                Run the server natively (default on the base
                               image; only needed to override the wine image's
                               default)
@@ -250,13 +250,18 @@ else
         fi
     }
 
+    # SteamCMD installs the Linux depots by default; a Windows-only server
+    # then "installs" successfully with nothing in it.
+    PLATFORM_ARGS=()
+    [[ "$USE_WINE" == "1" ]] && PLATFORM_ARGS=(+@sSteamCmdForcePlatformType windows)
+
     UPDATE_OK=0
     for attempt in 1 2 3; do
         if ! steam_reachable; then
             echo "Steam is not reachable (attempt ${attempt}/3)." >&2
         else
             echo "Updating App ID ${APP_ID} (attempt ${attempt}/3)"
-            if steamcmd_run +force_install_dir "${INSTALL_DIR}" \
+            if steamcmd_run "${PLATFORM_ARGS[@]}" +force_install_dir "${INSTALL_DIR}" \
                 +login anonymous \
                 +app_update "${APP_UPDATE_ARGS[@]}" \
                 +exit; then
