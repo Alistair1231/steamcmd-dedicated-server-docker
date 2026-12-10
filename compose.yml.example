@@ -169,9 +169,7 @@ services:
 
   # Advanced: a Windows-only server (:wine image, init: true to reap the
   # processes Wine orphans) whose JSON config is driven from env. --wine is
-  # omitted -- it's this image's default. For your own Windows server,
-  # confirm with `file` first: ELF means use :latest instead, since Wine
-  # will run it and exit without explaining itself.
+  # omitted -- it's this image's default.
   #
   # The hook in _build/enshrouded/ writes every CFG_* variable into
   # enshrouded_server.json before each start; if the file does not exist yet
