@@ -31,7 +31,9 @@ jobs:
           ignore: DL3008
 
       - name: compose example is valid
-        run: docker compose -f compose.yml.example config -q
+        run: |
+          cp .env.example .env
+          docker compose -f compose.yml.example config -q
 
   build:
     runs-on: ubuntu-latest

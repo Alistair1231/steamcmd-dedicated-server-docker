@@ -18,11 +18,13 @@ game data and your own compose file are not.
 ```
 .
 ├── compose.yml.example     start here; copy to compose.yml
+├── .env.example            copy to .env for ${...} substitution
 ├── _build/                 the Docker build context
 │   ├── Dockerfile          targets: base, wine
 │   ├── entrypoint.sh
 │   ├── start-wine.sh
-│   └── custom-init.d/      your hook scripts
+│   ├── custom-init.d/      your hook scripts
+│   └── enshrouded/         example per-game hook (env -> JSON config)
 ├── _env/                   per-service env files
 └── _gamefiles/             game installs, saves, SteamCMD cache (ignored)
 ```
@@ -31,11 +33,12 @@ game data and your own compose file are not.
 
 ```bash
 cp compose.yml.example compose.yml
+cp .env.example .env          # then edit it
 docker compose up -d necesse
 docker compose logs -f necesse
 ```
 
-`compose.yml.example` documents every option inline and has four working
+`compose.yml.example` documents every option inline and has five working
 services to copy from. The rest of this file is the reference.
 
 ## Images and build targets
@@ -76,6 +79,9 @@ under wine: starts and exits with no error, which looks like a crash loop.
 
 `--wine` is the wine image's default; pass `--no-wine` there to run a
 native binary instead. On base, `--wine` always fails.
+
+In wine mode SteamCMD also fetches the Windows depots; without it, a
+Windows-only app installs "successfully" with no executable.
 
 ## Arguments
 
@@ -141,6 +147,20 @@ volumes:
   - ./_build/custom-init.d:/custom-init.d:ro
 ```
 
+Mount a per-game directory instead when a hook only applies to one server.
+`_build/enshrouded/10-config.sh` is a reusable pattern for servers that are
+configured only through a JSON file: every `CFG_*` variable is written into
+the file, with the variable name as the JSON path (`__` separates levels,
+numbers index arrays). Only existing keys are set, each keeps its type, and
+empty values are skipped. If the file does not exist yet, the hook runs the
+server briefly to generate it, bounded by `GENERATE_TIMEOUT` (default 180s).
+
+```yaml
+environment:
+  - CFG_slotCount=16                                     # .slotCount
+  - CFG_userGroups__0__password=${ADMIN_PASSWORD}        # .userGroups[0].password
+```
+
 ## Secrets
 
 Two mechanisms, easily confused:
@@ -200,6 +220,7 @@ services to skip re-downloading shared depots.
 | Symptom | Likely cause |
 |---|---|
 | `no server binary at ... after the update` | Wrong `--binary` path, or a `--beta` branch that does not exist. Check the SteamCMD output above it. |
+| `Success! App ... fully installed` but no `.exe` | A Windows-only app installed natively (base image or `--no-wine`), so SteamCMD fetched the (empty) Linux depots. |
 | Server starts and exits immediately, no error | A Linux binary being run under Wine. Check with `file`; on the wine image, pass `--no-wine`, or switch the service to the base image/target. |
 | Half the server settings ignored | A string `command:` truncated at an `&`. Use list form. |
 | `display :0 did not accept connections` | Xvfb failed to start. The log line above should say why. |

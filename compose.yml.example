@@ -37,7 +37,7 @@
 #   .env        feeds ${...} substitution in this file -- needed when a value
 #               must appear on the server's command line; env_file can't do that
 #
-#   Create your own .env next to this file if you need it; gitignored, same as
+#   Copy .env.example to .env and fill it in; .env is gitignored, same as
 #   _env/*.env.
 #
 # Server console
@@ -167,26 +167,42 @@ services:
       --app-id 1026340
       --binary /data/DedicatedServer
 
-  # Template for a server with no Linux build: :wine image, init: true to
-  # reap Wine's orphans. --wine omitted -- it's this image's default.
+  # Advanced: a Windows-only server (:wine image, init: true to reap the
+  # processes Wine orphans) whose JSON config is driven from env. --wine is
+  # omitted -- it's this image's default. For your own Windows server,
+  # confirm with `file` first: ELF means use :latest instead, since Wine
+  # will run it and exit without explaining itself.
   #
-  # Confirm with `file` first: ELF means use :latest instead, since Wine
-  # will run it and exit without explaining itself. Fill in your own app
-  # id, binary path and ports.
-  #
-  # windows-server:
-  #   container_name: windows-server
-  #   restart: unless-stopped
-  #   stdin_open: true
-  #   tty: true
-  #   init: true
-  #   stop_grace_period: 2m
-  #   image: ghcr.io/alistair1231/steamcmd-server:wine
-  #   volumes:
-  #     - ./_gamefiles/steamcache:/root/.local/share/Steam
-  #     - ./_gamefiles/windows-server:/data
-  #   ports:
-  #     - "27015:27015/udp"
-  #   command: >
-  #     --app-id 000000
-  #     --binary /data/Server.exe
+  # The hook in _build/enshrouded/ writes every CFG_* variable into
+  # enshrouded_server.json before each start; if the file does not exist yet
+  # it runs the server briefly to generate it (GENERATE_TIMEOUT, default
+  # 180s). The variable name is the JSON path: __ separates levels, numbers
+  # index arrays. Only keys that already exist are set, and empty values are
+  # skipped. Mounting a per-game hook dir keeps it from running elsewhere.
+  enshrouded:
+    container_name: enshrouded
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    init: true
+    stop_grace_period: 2m
+    image: ghcr.io/alistair1231/steamcmd-server:wine
+    environment:
+      - CFG_name=My Enshrouded Server
+      - CFG_slotCount=16
+      # Default|Relaxed|Hard|Survival|Custom. Custom enables gameSettings,
+      # e.g. CFG_gameSettings__enemyDamageFactor=1.5
+      - CFG_gameSettingsPreset=Default
+      # userGroups: 0 Admin, 1 Friend, 2 Guest, 3 Visitor
+      - CFG_userGroups__0__password=${ENSHROUDED_ADMIN_PASSWORD}
+      - CFG_userGroups__1__password=${ENSHROUDED_FRIEND_PASSWORD}
+      - CFG_userGroups__2__password=${ENSHROUDED_GUEST_PASSWORD}
+    volumes:
+      - ./_gamefiles/steamcache:/root/.local/share/Steam
+      - ./_gamefiles/enshrouded:/data
+      - ./_build/enshrouded:/custom-init.d:ro
+    ports:
+      - "15637:15637/udp"
+    command: >
+      --app-id 2278520
+      --binary /data/enshrouded_server.exe
